@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>智能任务计时跟踪系统</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #0F172A; color: #E2E8F0; min-height: 100vh;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #1E293B; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+
+    /* Tab buttons */
+    .tab-btn { transition: all 0.2s; border-bottom: 3px solid transparent; }
+    .tab-btn.active { border-bottom-color: #3B82F6; color: #3B82F6; }
+    .tab-btn:hover { color: #93C5FD; }
+
+    /* Board row hover */
+    .board-row { transition: transform 0.15s; cursor: pointer; }
+    .board-row:hover { transform: translateX(4px); }
+
+    /* Task row states */
+    .task-row { transition: background 0.2s; }
+    .task-row.status-notstarted { background: #1E293B; }
+    .task-row.status-inprogress { background: #2D2416; }
+    .task-row.status-completed { background: #1A3A2A; }
+    .task-row .title-done { text-decoration: line-through; opacity: 0.7; }
+
+    /* Buttons */
+    .btn-start { background: #22C554; color: white; }
+    .btn-start:hover { background: #16A34A; }
+    .btn-finish { background: #EF4444; color: white; }
+    .btn-finish:hover { background: #DC2626; }
+    .btn-reset { background: #6B7280; color: white; }
+    .btn-reset:hover { background: #4B5563; }
+    .btn-node { background: #3B82F6; color: white; }
+    .btn-node:hover { background: #2563EB; }
+
+    .action-btn {
+      padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      border: none; cursor: pointer; min-width: 44px; min-height: 32px;
+      transition: transform 0.1s;
+    }
+    .action-btn:active { transform: scale(0.95); }
+
+    /* Select */
+    select {
+      background: #334155; color: #E2E8F0; border: 1px solid #475569;
+      border-radius: 6px; padding: 4px 8px; font-size: 13px; cursor: pointer;
+    }
+    select:focus { outline: 2px solid #3B82F6; border-color: #3B82F6; }
+
+    /* Input */
+    input[type="text"] {
+      background: #1E293B; color: #E2E8F0; border: 1px solid #334155;
+      border-radius: 6px; padding: 4px 8px; font-size: 13px; width: 100%;
+    }
+    input[type="text"]:focus { outline: 2px solid #3B82F6; border-color: #3B82F6; }
+    input[type="text"]::placeholder { color: #64748B; }
+
+    /* Urgency badges */
+    .badge-urgent { background: #7F1D1D; color: #FCA5A5; }
+    .badge-important { background: #713F12; color: #FCD34D; }
+    .badge-normal { background: #1E3A5F; color: #93C5FD; }
+
+    /* Status badges */
+    .status-not-started { background: #E5E7EB; color: #4B5563; }
+    .status-in-progress { background: #713F12; color: #FCD34D; }
+    .status-done { background: #064E3B; color: #86EFAC; }
+
+    /* Animations */
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .fade-in { animation: fadeIn 0.3s ease-out; }
+
+    /* Medal */
+    .medal-1 { color: #FFD700; text-shadow: 0 0 8px rgba(255,215,0,0.5); }
+    .medal-2 { color: #C0C0C0; text-shadow: 0 0 8px rgba(192,192,192,0.3); }
+    .medal-3 { color: #CD7F32; text-shadow: 0 0 8px rgba(205,127,50,0.3); }
+
+    /* Toast notification */
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: #334155; color: #E2E8F0; padding: 12px 24px; border-radius: 12px;
+      font-size: 14px; z-index: 9999; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      animation: fadeIn 0.3s ease-out;
+    }
+
+    /* Modal */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 1000;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .modal-box {
+      background: #1E293B; border-radius: 16px; padding: 24px; min-width: 300px;
+      max-width: 90vw; box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+    }
+
+    /* Responsive: mobile */
+    @media (max-width: 768px) {
+      .main-layout { flex-direction: column !important; }
+      .sidebar { width: 100% !important; max-height: 50vh; overflow-y: auto; }
+      .member-section { margin-bottom: 12px; }
+      .task-table { font-size: 12px; }
+      .action-btn { font-size: 11px; padding: 6px 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script>
+  // ========== STATE ==========
+  const STATE = {
+    activeTab: 'board',  // 'board' or 'tasks'
+    activeRound: null,
+    rounds: [],
+    members: [],
+    tasks: [],
+    stats: null,
+    scrollToMemberId: null,
+  };
+
+  const MEMBERS = [
+    { id:1, name:'芦军民', color:'#1D4ED8', accent:'#93C5FD' },
+    { id:2, name:'吴志华', color:'#065F46', accent:'#6EE7B7' },
+    { id:3, name:'陈东',   color:'#7C3AED', accent:'#C4B5FD' },
+    { id:4, name:'周金标', color:'#B45309', accent:'#FDE68A' },
+    { id:5, name:'张金鑫', color:'#9F1239', accent:'#FDA4AF' },
+    { id:6, name:'徐嘉昊', color:'#0E7490', accent:'#67E8F9' },
+  ];
+
+  const MEDALS = ['🥇','🥈','🥉','4','5','6'];
+
+  // ========== API ==========
+  async function api(method, path, body) {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(path, opts);
+    return res.json();
+  }
+
+  // ========== SSE ==========
+  let eventSource = null;
+  function connectSSE() {
+    if (eventSource) eventSource.close();
+    eventSource = new EventSource('/api/stream');
+    eventSource.onopen = () => console.log('SSE connected');
+    eventSource.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.type) refreshData();
+      } catch(err) {}
+    };
+    eventSource.onerror = () => {
+      console.log('SSE reconnecting...');
+      setTimeout(connectSSE, 3000);
+    };
+  }
+
+  // ========== DATA ==========
+  async function refreshData() {
+    const [rounds, members, tasks, stats] = await Promise.all([
+      api('GET', '/api/rounds'),
+      api('GET', '/api/members'),
+      api('GET', '/api/tasks'),
+      api('GET', '/api/stats'),
+    ]);
+    STATE.rounds = rounds;
+    STATE.members = members.length > 0 ? members : MEMBERS;
+    STATE.tasks = tasks;
+    STATE.stats = stats;
+    STATE.activeRound = rounds.find(r => r.is_active) || rounds[0];
+    render();
+  }
+
+  // ========== ACTIONS ==========
+  async function startTask(taskId) {
+    const res = await api('POST', `/api/tasks/${taskId}/start`);
+    if (res.message) showToast(res.message);
+  }
+
+  async function finishTask(taskId) {
+    const res = await api('POST', `/api/tasks/${taskId}/finish`);
+    if (res.message) showToast(res.message);
+  }
+
+  async function recordNode(taskId) {
+    showModal('记录节点', `
+      <div style="display:flex;gap:8px;margin-bottom:16px;">
+        <button class="action-btn btn-node" style="flex:1" onclick="doNode(${taskId},1)">节点1</button>
+        <button class="action-btn btn-node" style="flex:1" onclick="doNode(${taskId},2)">节点2</button>
+        <button class="action-btn btn-node" style="flex:1" onclick="doNode(${taskId},3)">节点3</button>
+      </div>
+    `);
+  }
+
+  async function doNode(taskId, nodeNum) {
+    const desc = prompt(`请输入节点${nodeNum}描述：`);
+    if (desc === null) return;
+    const res = await api('POST', `/api/tasks/${taskId}/node`, { nodeNum, description: desc });
+    if (res.message) showToast(res.message);
+    closeModal();
+  }
+
+  async function resetTask(taskId) {
+    if (!confirm('确定重置此任务？')) return;
+    await api('POST', `/api/tasks/${taskId}/reset`);
+    showToast('任务已重置');
+  }
+
+  async function resetMember(memberId) {
+    if (!confirm('确定重置该负责人所有任务？')) return;
+    await api('POST', `/api/members/${memberId}/reset`);
+    showToast('已重置该负责人所有任务');
+  }
+
+  async function addTask(memberId) {
+    const res = await api('POST', `/api/members/${memberId}/add-task`);
+    if (res.id) showToast(`已添加第 ${res.seq} 条任务`);
+    else showToast('添加失败');
+  }
+
+  async function resetAll() {
+    showModal('确认重置', `
+      <p style="margin-bottom:16px;color:#FCA5A5;">⚠️ 此操作将重置当前轮次所有任务数据，不可恢复！</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="action-btn btn-reset" onclick="closeModal()">取消</button>
+        <button class="action-btn btn-finish" onclick="doResetAll()">确认重置</button>
+      </div>
+    `);
+  }
+
+  async function doResetAll() {
+    await api('POST', '/api/reset-all');
+    closeModal();
+    showToast('所有任务已重置');
+  }
+
+  async function createRound() {
+    const name = prompt('请输入轮次名称：', getAutoRoundName());
+    if (!name) return;
+    await api('POST', '/api/rounds', { name });
+    showToast(`已创建轮次: ${name}`);
+  }
+
+  async function switchRound(roundId) {
+    await api('PUT', `/api/rounds/${roundId}/active`);
+    STATE.scrollToMemberId = null;
+  }
+
+  async function updateTask(taskId, field, value) {
+    const task = STATE.tasks.find(t => t.id === taskId);
+    if (!task) return;
+    const updates = { ...task, [field]: value };
+    await api('PUT', `/api/tasks/${taskId}`, updates);
+  }
+
+  function getAutoRoundName() {
+    const now = new Date();
+    const d = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+    const count = STATE.rounds.filter(r => r.name.includes(d)).length;
+    return `${d} 第${count + 1}轮`;
+  }
+
+  function getMemberTasks(memberId) {
+    return STATE.tasks.filter(t => t.member_id === memberId).sort((a,b) => a.seq - b.seq);
+  }
+
+  function getUrgencyBadge(urgency) {
+    const map = {
+      '重要/紧急': 'badge-urgent',
+      '重要/不紧急': 'badge-important',
+      '不重要/紧急': 'badge-normal',
+    };
+    return map[urgency] || 'badge-normal';
+  }
+
+  function getStatusBadge(status) {
+    const map = {
+      '未开始': 'status-not-started',
+      '进行中': 'status-in-progress',
+      '完成': 'status-done',
+    };
+    return map[status] || 'status-not-started';
+  }
+
+  function getStatusClass(status) {
+    const map = { '未开始': 'status-notstarted', '进行中': 'status-inprogress', '完成': 'status-completed' };
+    return map[status] || 'status-notstarted';
+  }
+
+  // ========== TOAST ==========
+  function showToast(msg) {
+    const existing = document.querySelector('.toast');
+    if (existing) existing.remove();
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  }
+
+  // ========== MODAL ==========
+  function showModal(title, content) {
+    closeModal();
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'modal';
+    overlay.innerHTML = `
+      <div class="modal-box">
+        <h3 style="font-size:16px;font-weight:700;margin-bottom:16px;">${title}</h3>
+        ${content}
+      </div>
+    `;
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+    document.body.appendChild(overlay);
+  }
+
+  function closeModal() {
+    const m = document.getElementById('modal');
+    if (m) m.remove();
+  }
+
+  // ========== RENDER ==========
+  function render() {
+    const app = document.getElementById('app');
+    app.innerHTML = `
+      ${renderHeader()}
+      <div class="main-layout" style="display:flex;gap:0;min-height:calc(100vh - 56px);">
+        ${STATE.activeTab === 'board' ? renderBoard() : renderTasks()}
+      </div>
+    `;
+    // Scroll to member if needed
+    if (STATE.scrollToMemberId) {
+      const el = document.getElementById(`member-${STATE.scrollToMemberId}`);
+      if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); STATE.scrollToMemberId = null; }
+    }
+  }
+
+  function renderHeader() {
+    const roundOptions = STATE.rounds.map(r =>
+      `<option value="${r.id}" ${r.is_active ? 'selected' : ''}>${r.name}</option>`
+    ).join('');
+
+    return `
+      <header style="background:#0F172A;border-bottom:1px solid #1E293B;padding:8px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;position:sticky;top:0;z-index:100;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span style="font-size:18px;font-weight:700;">🏆</span>
+          <span style="font-weight:700;font-size:15px;white-space:nowrap;">任务计时跟踪</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="tab-btn ${STATE.activeTab==='board'?'active':''}" style="padding:6px 14px;font-size:13px;font-weight:600;color:${STATE.activeTab==='board'?'#3B82F6':'#94A3B8'};background:none;border:none;cursor:pointer;" onclick="STATE.activeTab='board';render();">
+            📊 看板
+          </button>
+          <button class="tab-btn ${STATE.activeTab==='tasks'?'active':''}" style="padding:6px 14px;font-size:13px;font-weight:600;color:${STATE.activeTab==='tasks'?'#3B82F6':'#94A3B8'};background:none;border:none;cursor:pointer;" onclick="STATE.activeTab='tasks';render();">
+            📋 操作表
+          </button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <select onchange="switchRound(Number(this.value))" style="font-size:12px;padding:4px 8px;">
+            ${roundOptions}
+          </select>
+          <button class="action-btn btn-node" style="font-size:11px;" onclick="createRound()">+ 新轮次</button>
+        </div>
+      </header>
+    `;
+  }
+
+  function renderBoard() {
+    if (!STATE.stats) return '<div style="padding:20px;">加载中...</div>';
+    const { ranked, teamCompleted, teamInProgress, teamTaskCount, teamUncompleted } = STATE.stats;
+
+    const rows = ranked.map((m, idx) => `
+      <div class="board-row fade-in" style="display:flex;align-items:center;padding:12px 16px;border-radius:12px;background:#1E293B;margin-bottom:8px;cursor:pointer;"
+           onclick="STATE.activeTab='tasks';STATE.scrollToMemberId=${m.id};render();">
+        <div style="width:40px;font-size:24px;text-align:center;" class="${idx<3?'medal-'+(idx+1):''}">
+          ${MEDALS[idx] || (idx+1)}
+        </div>
+        <div style="flex:1;margin-left:8px;">
+          <div style="font-size:15px;font-weight:700;color:${m.accent};">👤 ${m.name}</div>
+        </div>
+        <div style="text-align:center;min-width:60px;">
+          <div style="font-size:24px;font-weight:800;color:#FFF;">${m.totalScore}</div>
+          <div style="font-size:10px;color:#94A3B8;">得分</div>
+        </div>
+        <div style="text-align:center;min-width:50px;">
+          <div style="font-size:18px;font-weight:700;color:#4ADE80;">${m.completedCount}</div>
+          <div style="font-size:10px;color:#94A3B8;">已完成</div>
+        </div>
+        <div style="text-align:center;min-width:50px;">
+          <div style="font-size:18px;font-weight:700;color:#FBBF24;">${m.inProgressCount}</div>
+          <div style="font-size:10px;color:#94A3B8;">进行中</div>
+        </div>
+        <div style="text-align:center;min-width:60px;">
+          <div style="font-size:18px;font-weight:700;color:#93C5FD;">${m.completedCount}/${m.filledCount}</div>
+          <div style="font-size:10px;color:#94A3B8;">完成率</div>
+        </div>
+      </div>
+    `).join('');
+
+    return `
+      <div style="flex:1;padding:16px;max-width:600px;margin:0 auto;width:100%;">
+        <div style="margin-bottom:16px;text-align:center;">
+          <h2 style="font-size:20px;font-weight:800;margin-bottom:4px;">🏆 团队任务评分排名</h2>
+          <p style="font-size:11px;color:#64748B;">点击人员名称跳转到操作表</p>
+        </div>
+        ${rows}
+        <div style="background:#1E293B;border-radius:12px;padding:16px;margin-top:16px;">
+          <h3 style="font-size:13px;font-weight:700;color:#94A3B8;margin-bottom:12px;">📊 统计摘要</h3>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+            <div style="background:#0F172A;border-radius:8px;padding:10px;text-align:center;">
+              <div style="font-size:20px;font-weight:800;">${teamTaskCount}</div>
+              <div style="font-size:11px;color:#94A3B8;">总任务量</div>
+            </div>
+            <div style="background:#0F172A;border-radius:8px;padding:10px;text-align:center;">
+              <div style="font-size:20px;font-weight:800;color:#4ADE80;">${teamCompleted}</div>
+              <div style="font-size:11px;color:#94A3B8;">已完成</div>
+            </div>
+            <div style="background:#0F172A;border-radius:8px;padding:10px;text-align:center;">
+              <div style="font-size:20px;font-weight:800;color:#FBBF24;">${teamUncompleted}</div>
+              <div style="font-size:11px;color:#94A3B8;">未完成</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTasks() {
+    const members = STATE.members.length > 0 ? STATE.members : MEMBERS;
+    const sections = members.map(m => {
+      const tasks = getMemberTasks(m.id);
+      const completed = tasks.filter(t => t.status === '完成').length;
+      const inProgress = tasks.filter(t => t.status === '进行中').length;
+      const totalScore = tasks.filter(t => t.status === '完成').reduce((s, t) => s + t.score, 0);
+
+      return `
+        <div id="member-${m.id}" class="member-section fade-in" style="margin-bottom:20px;">
+          <!-- Member Header -->
+          <div style="display:flex;align-items:center;padding:12px 16px;border-radius:12px 12px 0 0;background:#0F172A;border:1px solid #1E293B;border-bottom:none;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:120px;">
+              <span style="font-size:16px;font-weight:800;color:${m.accent};">👤 ${m.name}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <div style="text-align:center;">
+                <div style="font-size:10px;color:#94A3B8;">总分</div>
+                <div style="font-size:18px;font-weight:800;color:#3B82F6;">${totalScore}</div>
+              </div>
+              <div style="text-align:center;">
+                <div style="font-size:10px;color:#94A3B8;">完成</div>
+                <div style="font-size:18px;font-weight:800;color:#4ADE80;">${completed}</div>
+              </div>
+              <div style="text-align:center;">
+                <div style="font-size:10px;color:#94A3B8;">进行中</div>
+                <div style="font-size:18px;font-weight:800;color:#FBBF24;">${inProgress}</div>
+              </div>
+              <button class="action-btn btn-node" style="font-size:11px;" onclick="STATE.activeTab='board';render();">🏆 看板</button>
+            </div>
+          </div>
+          <!-- Task Table -->
+          <div style="overflow-x:auto;border:1px solid #1E293B;border-radius:0 0 12px 12px;">
+            <table class="task-table" style="width:100%;border-collapse:collapse;font-size:13px;">
+              <thead>
+                <tr style="background:#334155;">
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;width:36px;">#</th>
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;min-width:120px;">事项</th>
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;width:90px;">紧急程度</th>
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;width:36px;">分值</th>
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;width:60px;">状态</th>
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;width:130px;">开始时间</th>
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;width:130px;">完成时间</th>
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;width:64px;">耗时</th>
+                  <th style="padding:8px 6px;color:#94A3B8;font-weight:600;min-width:200px;">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${tasks.map(t => renderTaskRow(t, m)).join('')}
+              </tbody>
+            </table>
+            <div style="padding:8px;text-align:center;border-top:1px solid #1E293B;">
+              <button class="action-btn" style="background:#1E3A5F;color:#93C5FD;border:1px dashed #3B82F6;font-size:12px;padding:6px 20px;border-radius:8px;cursor:pointer;" onclick="addTask(${m.id})">+ 添加任务</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div style="flex:1;padding:16px;max-width:1200px;margin:0 auto;width:100%;">
+        <div style="margin-bottom:12px;">
+          <p style="font-size:12px;color:#64748B;">📖 填写事项 → 选择紧急程度 → 点击"开始" → 点击"完成"自动计算耗时</p>
+        </div>
+        ${sections}
+      </div>
+    `;
+  }
+
+  function renderTaskRow(task, member) {
+    const statusClass = getStatusClass(task.status);
+    const urgencyClass = getUrgencyBadge(task.urgency);
+    const statusBadgeClass = getStatusBadge(task.status);
+    const titleClass = task.status === '完成' ? 'title-done' : '';
+
+    return `
+      <tr class="task-row ${statusClass}">
+        <td style="padding:6px;text-align:center;color:#94A3B8;">${task.seq}</td>
+        <td style="padding:4px;">
+          <input type="text" value="${escapeHtml(task.title)}" placeholder="输入事项..."
+            onchange="updateTask(${task.id},'title',this.value)"
+            style="font-size:13px;" />
+        </td>
+        <td style="padding:4px;">
+          <select value="${task.urgency}" onchange="updateTask(${task.id},'urgency',this.value)" style="font-size:12px;width:100%;">
+            <option value="重要/紧急" ${task.urgency==='重要/紧急'?'selected':''}>重要/紧急</option>
+            <option value="重要/不紧急" ${task.urgency==='重要/不紧急'?'selected':''}>重要/不紧急</option>
+            <option value="不重要/紧急" ${task.urgency==='不重要/紧急'?'selected':''}>不重要/紧急</option>
+          </select>
+        </td>
+        <td style="padding:6px;text-align:center;font-weight:700;">${task.score}</td>
+        <td style="padding:4px;text-align:center;">
+          <span style="padding:3px 8px;border-radius:6px;font-size:11px;font-weight:600;" class="${statusBadgeClass}">${task.status}</span>
+        </td>
+        <td style="padding:6px;font-size:12px;color:#93C5FD;">${task.start_time || '-'}</td>
+        <td style="padding:6px;font-size:12px;color:#93C5FD;">${task.end_time || '-'}</td>
+        <td style="padding:6px;font-size:12px;font-weight:600;color:#FDE68A;">${task.duration || '-'}</td>
+        <td style="padding:4px;">
+          <div style="display:flex;gap:4px;flex-wrap:nowrap;">
+            ${task.status === '未开始' || task.status === '进行中' ? `<button class="action-btn btn-start" onclick="startTask(${task.id})">▶ 开始</button>` : ''}
+            ${task.status === '进行中' ? `<button class="action-btn btn-finish" onclick="finishTask(${task.id})">⏹ 完成</button>` : ''}
+            ${task.status === '进行中' ? `<button class="action-btn btn-node" onclick="recordNode(${task.id})" title="记录节点">📍</button>` : ''}
+            <button class="action-btn btn-reset" onclick="resetTask(${task.id})" title="重置">↺</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ========== INIT ==========
+  async function init() {
+    await refreshData();
+    connectSSE();
+  }
+
+  init();
+  </script>
+</body>
+</html>
